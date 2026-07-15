@@ -13,6 +13,6 @@ public class Application {
     public static void main(String[] args) {
         SpringApplication.run(Application.class, args);
         // 项目启动后打印自定义日志
-        log.info("Spring项目启动成功，日志打印测试完成！");
+        log.info("Spring项目启动成功，日志打印测试完成！11111");
     }
 }
