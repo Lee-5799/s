@@ -91,6 +91,17 @@ public interface ResumeOrchestrator {
     String getApplicationProgress(String userId);
 
     // ═══════════════════════════════════════════════════
+    // 方法5: 按编号投递（用户说"投递第1个"）
+    // ═══════════════════════════════════════════════════
+    /**
+     * 根据搜索结果的编号直接投递指定岗位。
+     *
+     * 【被谁调用】ResumeTool.applyByIndex() → LLM Function Calling
+     * 【返回值】  投递结果文本
+     */
+    ApplicationResult applyByIndex(String userId, int jobIndex);
+
+    // ═══════════════════════════════════════════════════
     // 内部辅助方法
     // ═══════════════════════════════════════════════════
 

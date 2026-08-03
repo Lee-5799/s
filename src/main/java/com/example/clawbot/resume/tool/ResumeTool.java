@@ -83,7 +83,37 @@ public class ResumeTool {
     }
 
     // ═══════════════════════════════════════════════════
-    // 工具3: 查询投递进度
+    // 工具3: 按编号投递（用户说"投递第1个"）
+    // ═══════════════════════════════════════════════════
+    @Tool(name = "apply_by_index", description = "根据搜索结果编号投递简历。当用户说「投递第N个」「投第一个」「投递编号1」时调用。必须先搜索岗位才能使用此功能。")
+    public String applyByIndex(
+            @ToolParam(description = "岗位编号，如 1、2、3") int job_index,
+            @ToolParam(required = false, description = "用户唯一标识") String user_id) {
+
+        if (job_index < 1) {
+            return error("编号无效，请输入大于0的数字");
+        }
+        String effectiveUserId = user_id != null ? user_id.trim() : "unknown_user";
+        log.info("[行动] LLM调用工具: apply_by_index → 按编号投递 | 编号: {}", job_index);
+
+        try {
+            ApplicationResult result = orchestrator.applyByIndex(effectiveUserId, job_index);
+            if (result.isSuccess()) {
+                String formatted = formatApplyResult(result);
+                log.info("[最终结果] 按编号投递成功: company={}, job={}", result.getJobListing().getCompany(), result.getJobListing().getTitle());
+                return formatted;
+            } else {
+                log.warn("[最终结果] 按编号投递失败: company={}, job={}, message={}", result.getJobListing().getCompany(), result.getJobListing().getTitle(), result.getMessage());
+                return error("投递失败: " + result.getMessage());
+            }
+        } catch (Exception e) {
+            log.error("[异常] 按编号投递失败 | 用户: {} | 原因: {}", effectiveUserId, e.getMessage(), e);
+            return error("投递失败: " + e.getMessage());
+        }
+    }
+
+    // ═══════════════════════════════════════════════════
+    // 工具4: 查询投递进度
     // ═══════════════════════════════════════════════════
     @Tool(name = "get_application_progress", description = "查询求职投递进度。用户问投了多少家、求职进度怎么样时调用。")
     public String getApplicationProgress(
@@ -110,13 +140,11 @@ public class ResumeTool {
      */
     private String formatApplyResult(ApplicationResult result) {
         return String.format(
-                "✅ 投递成功！\n📋 %s @ %s\n💰 %s\n📍 %s\n📊 匹配度: %d分\n%s\n%s",
+                "✅ 投递成功！\n📋 %s @ %s\n💰 %s\n📍 %s\n%s",
                 result.getJobListing().getTitle(),
                 result.getJobListing().getCompany(),
                 result.getJobListing().getSalary(),
                 result.getJobListing().getCity(),
-                result.getMatchScore(),
-                result.getOptimizationTip() != null ? "💡 " + result.getOptimizationTip() : "",
                 result.getApplicationId() != null ? "🎫 投递编号：" + result.getApplicationId() : ""
         );
     }

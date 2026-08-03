@@ -46,6 +46,9 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
     // 存储待确认的投递任务：key=pendingId, value=PendingApplication
     private final ConcurrentHashMap<String, PendingApplication> pendingApplications = new ConcurrentHashMap<>();
 
+    // 存储用户最近的搜索结果：key=userId, value=搜索结果列表
+    private final ConcurrentHashMap<String, List<JobListing>> recentSearchResults = new ConcurrentHashMap<>();
+
     // 待确认投递任务的内部数据结构
     private record PendingApplication(
             String userId,
@@ -78,14 +81,17 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
             return "🔍 当前条件未找到匹配岗位，请调整搜索条件后重试。\n\n💡 建议：\n1. 尝试更宽泛的关键词\n2. 扩大搜索城市范围\n3. 调整薪资期望";
         }
 
-        // Step4: 取前5个岗位，格式化为微信可读文本
+        // Step4: 缓存搜索结果（用于按编号投递）
+        recentSearchResults.put(userId, jobs);
+
+        // Step5: 取前10个岗位，格式化为微信可读文本（带编号）
         StringBuilder sb = new StringBuilder();
         sb.append("📋 为您找到以下岗位：\n\n");
 
-        int limit = Math.min(5, jobs.size());
+        int limit = Math.min(10, jobs.size());
         for (int i = 0; i < limit; i++) {
             JobListing job = jobs.get(i);
-            sb.append(String.format("%d. %s @ %s\n", i + 1, job.getTitle(), job.getCompany()));
+            sb.append(String.format("【%d】%s @ %s\n", i + 1, job.getTitle(), job.getCompany()));
             sb.append(String.format("   💰 %s | 📍 %s\n", job.getSalary(), job.getCity()));
             if (job.getExperienceRequired() != null) {
                 sb.append(String.format("   📝 经验要求: %s\n", job.getExperienceRequired()));
@@ -93,11 +99,11 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
             sb.append("\n");
         }
 
-        if (jobs.size() > 5) {
-            sb.append(String.format("... 还有 %d 个岗位，可使用「自动投递」功能智能匹配\n", jobs.size() - 5));
+        if (jobs.size() > 10) {
+            sb.append(String.format("... 还有 %d 个岗位\n", jobs.size() - 10));
         }
 
-        sb.append("\n💡 您可以说「帮我投简历」来自动投递匹配的岗位");
+        sb.append("\n💡 您可以说「投递第1个」来投递指定岗位");
 
         log.info("[成员7] searchJobs 完成，返回 {} 字符", sb.length());
         return sb.toString();
@@ -124,8 +130,10 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
 
         // ═══ Step2: 搜索匹配岗位 ═══
         log.info("[成员7] Step2: 搜索匹配岗位");
-        String keyword = profile.getDesiredPosition() != null ? profile.getDesiredPosition() : extractKeyword(userMessage);
-        String city = profile.getDesiredCity() != null ? profile.getDesiredCity() : extractCity(userMessage);
+        String keyword = (profile.getDesiredPosition() != null && !profile.getDesiredPosition().isBlank())
+                ? profile.getDesiredPosition() : extractKeyword(userMessage);
+        String city = (profile.getDesiredCity() != null && !profile.getDesiredCity().isBlank())
+                ? profile.getDesiredCity() : extractCity(userMessage);
         String experience = profile.getExperienceYears() != null ? profile.getExperienceYears() + "年" : "不限";
         String salary = profile.getSalaryRange() != null ? profile.getSalaryRange() : "不限";
 
@@ -203,8 +211,10 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
         }
 
         // ═══ Step2: 搜索匹配岗位 ═══
-        String keyword = profile.getDesiredPosition() != null ? profile.getDesiredPosition() : extractKeyword(userMessage);
-        String city = profile.getDesiredCity() != null ? profile.getDesiredCity() : extractCity(userMessage);
+        String keyword = (profile.getDesiredPosition() != null && !profile.getDesiredPosition().isBlank())
+                ? profile.getDesiredPosition() : extractKeyword(userMessage);
+        String city = (profile.getDesiredCity() != null && !profile.getDesiredCity().isBlank())
+                ? profile.getDesiredCity() : extractCity(userMessage);
         String experience = profile.getExperienceYears() != null ? profile.getExperienceYears() + "年" : "不限";
         String salary = profile.getSalaryRange() != null ? profile.getSalaryRange() : "不限";
 
@@ -333,6 +343,41 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
     }
 
     // ═══════════════════════════════════════════════════
+    // 方法6: 按编号投递
+    // ═══════════════════════════════════════════════════
+    @Override
+    public ApplicationResult applyByIndex(String userId, int jobIndex) {
+        log.info("[成员7] applyByIndex 开始 | 用户: {} | 编号: {}", userId, jobIndex);
+
+        // Step1: 获取缓存的搜索结果
+        List<JobListing> cachedJobs = recentSearchResults.get(userId);
+        if (cachedJobs == null || cachedJobs.isEmpty()) {
+            throw new RuntimeException("没有找到搜索记录，请先搜索岗位（如「搜索 Java开发 杭州」）");
+        }
+
+        // Step2: 验证编号范围
+        if (jobIndex < 1 || jobIndex > cachedJobs.size()) {
+            throw new RuntimeException(String.format("编号无效，请输入 1~%d 之间的数字", cachedJobs.size()));
+        }
+
+        // Step3: 获取目标岗位
+        JobListing targetJob = cachedJobs.get(jobIndex - 1);
+        log.info("[成员7] 目标岗位: {} @ {} | jobId={}", targetJob.getTitle(), targetJob.getCompany(), targetJob.getJobId());
+
+        // Step4: 直接执行投递（猎聘平台已有用户简历，无需本地简历）
+        ApplicationResult result = applicationClient.apply(targetJob, null);
+
+        if (result.isSuccess()) {
+            // Step5: 记录投递
+            result.setAppliedAt(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+            applicationTracker.record(result, userId);
+            log.info("[成员7] applyByIndex 投递成功: {} @ {}", targetJob.getTitle(), targetJob.getCompany());
+        }
+
+        return result;
+    }
+
+    // ═══════════════════════════════════════════════════
     // 辅助方法
     // ═══════════════════════════════════════════════════
 
@@ -340,9 +385,19 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
      * 从用户消息中提取岗位关键词
      */
     private String extractKeyword(String message) {
+        // 如果消息包含"期望职位:"，提取该字段的值
+        if (message.contains("期望职位:")) {
+            int start = message.indexOf("期望职位:") + 4;
+            int end = message.indexOf(",", start);
+            if (end == -1) end = message.indexOf("，", start);
+            if (end == -1) end = message.length();
+            String position = message.substring(start, end).trim();
+            if (!position.isEmpty()) return position;
+        }
+
         // 移除常见的动词和助词，提取核心关键词
         String cleaned = message
-                .replaceAll("(帮我|我想|我要|请|麻烦|投递|投|找工作|求职|找|搜索|岗位|职位|工作)", "")
+                .replaceAll("(帮我|我想|我要|请|麻烦|投递|投|找工作|求职|找|搜索|岗位|职位|工作|简历|第[0-9]+个|编号[0-9]+)", "")
                 .trim();
         return cleaned.isEmpty() ? "Java开发" : cleaned;
     }
@@ -351,6 +406,16 @@ public class ResumeOrchestratorImpl implements ResumeOrchestrator {
      * 从用户消息中提取城市
      */
     private String extractCity(String message) {
+        // 如果消息包含"期望城市:"，提取该字段的值
+        if (message.contains("期望城市:")) {
+            int start = message.indexOf("期望城市:") + 4;
+            int end = message.indexOf(",", start);
+            if (end == -1) end = message.indexOf("，", start);
+            if (end == -1) end = message.length();
+            String city = message.substring(start, end).trim();
+            if (!city.isEmpty()) return city;
+        }
+
         // 常见城市列表
         String[] cities = {"北京", "上海", "广州", "深圳", "杭州", "成都", "武汉", "南京", "西安", "苏州", "天津", "重庆"};
         for (String city : cities) {

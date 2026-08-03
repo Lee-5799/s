@@ -7,6 +7,8 @@ import com.example.clawbot.service.LlmService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 @Slf4j
 @Service
 public class ResumeOptimizerImpl implements ResumeOptimizer {
@@ -51,9 +53,9 @@ public class ResumeOptimizerImpl implements ResumeOptimizer {
     }
 
     private String buildOptimizationPrompt(UserProfile profile, JobListing job) {
-        return "你是一位腾讯招聘平台的专业简历优化顾问。请根据以下用户简历和目标岗位，" +
-                "按照腾讯招聘简历格式要求，分析简历与岗位的差距，给出具体、可操作的优化建议。\n\n" +
-                "【腾讯招聘简历格式要求】\n" +
+        return "你是一位专业的简历优化顾问。请根据以下用户简历和目标岗位，" +
+                "分析简历与岗位的差距，给出具体、可操作的优化建议。\n\n" +
+                "【标准简历格式要求】\n" +
                 "1. 基本信息：姓名、手机、邮箱、求职状态（在职/离职/应届）\n" +
                 "2. 教育经历：学校、专业、学历、GPA、时间段（精确到月）\n" +
                 "3. 工作/实习经历：公司名称、职位、时间段、工作职责（3-5条，突出成果）\n" +
@@ -61,26 +63,26 @@ public class ResumeOptimizerImpl implements ResumeOptimizer {
                 "5. 技能标签：技术栈、工具、框架（按熟练度排序）\n" +
                 "6. 自我评价：100-150字，突出核心优势和职业目标\n\n" +
                 "【用户简历】\n" +
-                "姓名: " + profile.getName() + "\n" +
-                "期望职位: " + profile.getDesiredPosition() + "\n" +
-                "期望城市: " + profile.getDesiredCity() + "\n" +
-                "期望薪资: " + profile.getSalaryRange() + "\n" +
-                "工作经验: " + profile.getExperienceYears() + "年\n" +
-                "学历: " + profile.getEducation() + "\n" +
-                "技能: " + String.join(", ", profile.getSkills()) + "\n" +
-                "工作经历:\n" + String.join("\n", profile.getWorkHistory()) + "\n" +
-                "项目经历:\n" + String.join("\n", profile.getProjectHistory()) + "\n" +
-                "自我介绍:\n" + profile.getSummary() + "\n\n" +
+                "姓名: " + safeStr(profile.getName()) + "\n" +
+                "期望职位: " + safeStr(profile.getDesiredPosition()) + "\n" +
+                "期望城市: " + safeStr(profile.getDesiredCity()) + "\n" +
+                "期望薪资: " + safeStr(profile.getSalaryRange()) + "\n" +
+                "工作经验: " + (profile.getExperienceYears() != null ? profile.getExperienceYears() + "年" : "未知") + "\n" +
+                "学历: " + safeStr(profile.getEducation()) + "\n" +
+                "技能: " + safeJoin(profile.getSkills()) + "\n" +
+                "工作经历:\n" + safeJoinLines(profile.getWorkHistory()) + "\n" +
+                "项目经历:\n" + safeJoinLines(profile.getProjectHistory()) + "\n" +
+                "自我介绍:\n" + safeStr(profile.getSummary()) + "\n\n" +
                 "【目标岗位】\n" +
-                "岗位名称: " + job.getTitle() + "\n" +
-                "公司: " + job.getCompany() + "\n" +
-                "薪资: " + job.getSalary() + "\n" +
-                "城市: " + job.getCity() + "\n" +
-                "经验要求: " + job.getExperienceRequired() + "\n" +
-                "学历要求: " + job.getEducationRequired() + "\n" +
-                "技能要求: " + String.join(", ", job.getRequiredSkills()) + "\n" +
-                "岗位描述:\n" + job.getDescription() + "\n\n" +
-                "【请按照腾讯招聘简历格式给出以下优化建议】\n" +
+                "岗位名称: " + safeStr(job.getTitle()) + "\n" +
+                "公司: " + safeStr(job.getCompany()) + "\n" +
+                "薪资: " + safeStr(job.getSalary()) + "\n" +
+                "城市: " + safeStr(job.getCity()) + "\n" +
+                "经验要求: " + safeStr(job.getExperienceRequired()) + "\n" +
+                "学历要求: " + safeStr(job.getEducationRequired()) + "\n" +
+                "技能要求: " + safeJoin(job.getRequiredSkills()) + "\n" +
+                "岗位描述:\n" + safeStr(job.getDescription()) + "\n\n" +
+                "【请按照标准简历格式给出以下优化建议】\n" +
                 "1. 基本信息优化（是否需要补充求职状态等）\n" +
                 "2. 教育经历优化（GPA是否需要补充、时间格式规范）\n" +
                 "3. 工作经历优化（如何更好地描述职责和成果，建议使用STAR法则）\n" +
@@ -90,10 +92,22 @@ public class ResumeOptimizerImpl implements ResumeOptimizer {
                 "请用友好、专业的语气，给出具体、可操作的建议，回复控制在600字以内。";
     }
 
+    private String safeStr(String value) {
+        return value != null ? value : "未填写";
+    }
+
+    private String safeJoin(List<String> list) {
+        return (list != null && !list.isEmpty()) ? String.join(", ", list) : "未填写";
+    }
+
+    private String safeJoinLines(List<String> list) {
+        return (list != null && !list.isEmpty()) ? String.join("\n", list) : "未填写";
+    }
+
     private String buildCustomSummaryPrompt(UserProfile profile, JobListing job) {
-        return "你是一位腾讯招聘平台的专业简历撰写专家。请根据以下用户简历和目标岗位，" +
-                "按照腾讯招聘简历格式，生成一份完整的定制化简历内容。\n\n" +
-                "【腾讯招聘简历格式要求】\n" +
+        return "你是一位专业的简历撰写专家。请根据以下用户简历和目标岗位，" +
+                "生成一份完整的定制化简历内容。\n\n" +
+                "【标准简历格式要求】\n" +
                 "请生成以下6个部分的定制化内容：\n\n" +
                 "1. 【基本信息】\n" +
                 "   - 姓名: [保持原样]\n" +
@@ -131,27 +145,27 @@ public class ResumeOptimizerImpl implements ResumeOptimizer {
                 "对XXX技术有浓厚兴趣，持续关注XXX领域的发展。" +
                 "期望在XXX方向深入发展，为团队创造更大价值。\n\n" +
                 "【用户简历】\n" +
-                "姓名: " + profile.getName() + "\n" +
-                "手机号: " + profile.getPhone() + "\n" +
-                "邮箱: " + profile.getEmail() + "\n" +
-                "期望职位: " + profile.getDesiredPosition() + "\n" +
-                "期望城市: " + profile.getDesiredCity() + "\n" +
-                "期望薪资: " + profile.getSalaryRange() + "\n" +
-                "工作经验: " + profile.getExperienceYears() + "年\n" +
-                "学历: " + profile.getEducation() + "\n" +
-                "技能: " + String.join(", ", profile.getSkills()) + "\n" +
-                "工作经历:\n" + String.join("\n", profile.getWorkHistory()) + "\n" +
-                "项目经历:\n" + String.join("\n", profile.getProjectHistory()) + "\n" +
-                "自我介绍:\n" + profile.getSummary() + "\n\n" +
+                "姓名: " + safeStr(profile.getName()) + "\n" +
+                "手机号: " + safeStr(profile.getPhone()) + "\n" +
+                "邮箱: " + safeStr(profile.getEmail()) + "\n" +
+                "期望职位: " + safeStr(profile.getDesiredPosition()) + "\n" +
+                "期望城市: " + safeStr(profile.getDesiredCity()) + "\n" +
+                "期望薪资: " + safeStr(profile.getSalaryRange()) + "\n" +
+                "工作经验: " + (profile.getExperienceYears() != null ? profile.getExperienceYears() + "年" : "未知") + "\n" +
+                "学历: " + safeStr(profile.getEducation()) + "\n" +
+                "技能: " + safeJoin(profile.getSkills()) + "\n" +
+                "工作经历:\n" + safeJoinLines(profile.getWorkHistory()) + "\n" +
+                "项目经历:\n" + safeJoinLines(profile.getProjectHistory()) + "\n" +
+                "自我介绍:\n" + safeStr(profile.getSummary()) + "\n\n" +
                 "【目标岗位】\n" +
-                "岗位名称: " + job.getTitle() + "\n" +
-                "公司: " + job.getCompany() + "\n" +
-                "薪资: " + job.getSalary() + "\n" +
-                "城市: " + job.getCity() + "\n" +
-                "经验要求: " + job.getExperienceRequired() + "\n" +
-                "学历要求: " + job.getEducationRequired() + "\n" +
-                "技能要求: " + String.join(", ", job.getRequiredSkills()) + "\n" +
-                "岗位描述:\n" + job.getDescription() + "\n\n" +
+                "岗位名称: " + safeStr(job.getTitle()) + "\n" +
+                "公司: " + safeStr(job.getCompany()) + "\n" +
+                "薪资: " + safeStr(job.getSalary()) + "\n" +
+                "城市: " + safeStr(job.getCity()) + "\n" +
+                "经验要求: " + safeStr(job.getExperienceRequired()) + "\n" +
+                "学历要求: " + safeStr(job.getEducationRequired()) + "\n" +
+                "技能要求: " + safeJoin(job.getRequiredSkills()) + "\n" +
+                "岗位描述:\n" + safeStr(job.getDescription()) + "\n\n" +
                 "【要求】\n" +
                 "1. 根据目标岗位JD，突出最匹配的经历和技能\n" +
                 "2. 使用STAR法则描述工作职责和项目经历\n" +
@@ -159,7 +173,7 @@ public class ResumeOptimizerImpl implements ResumeOptimizer {
                 "4. 技能标签按岗位需求调整排序\n" +
                 "5. 自我评价突出核心优势和职业匹配度\n" +
                 "6. 语言精炼、专业、有吸引力\n" +
-                "7. 完全符合腾讯招聘简历格式规范\n\n" +
+                "7. 完全符合标准简历格式规范\n\n" +
                 "请直接生成完整的定制化简历内容，按上述6个部分组织，不要包含其他说明。";
     }
 }

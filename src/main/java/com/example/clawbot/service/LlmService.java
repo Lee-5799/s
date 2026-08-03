@@ -13,6 +13,7 @@ import com.example.clawbot.tool.TarotTool;
 import com.example.clawbot.tool.TextToSpeechTool;
 import com.example.clawbot.tool.WeatherTool;
 import com.example.clawbot.resume.tool.ResumeTool;
+import com.example.clawbot.didi.DidiTool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import jakarta.annotation.PostConstruct;
+import org.springframework.lang.Nullable;
 
 import java.util.ArrayList;
 import java.util.Base64;
@@ -75,24 +77,32 @@ public class LlmService {
                       TextToSpeechTool textToSpeechTool,
                       ReminderTool reminderTool,
                       TarotTool tarotTool,
-                      ResumeTool resumeTool) {
+                      ResumeTool resumeTool,
+                      @Nullable DidiTool didiTool) {
         this.restTemplate = restTemplate;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.knowledgeRetriever = knowledgeRetriever;
         this.tokenUsageRepository = tokenUsageRepository;
-        this.chatClient = chatClientBuilder
 
-                .defaultTools(
-                        weatherTool,
-                        geocodeTool,
-                        searchNearbyTool,
-                        planRouteTool,
-                        textToSpeechTool,
-                        reminderTool,
-                        tarotTool,
-                        resumeTool
-                )
+        // 构建工具列表（滴滴工具可选）
+        List<Object> tools = new ArrayList<>(List.of(
+                weatherTool,
+                geocodeTool,
+                searchNearbyTool,
+                planRouteTool,
+                textToSpeechTool,
+                reminderTool,
+                tarotTool,
+                resumeTool
+        ));
+        if (didiTool != null) {
+            tools.add(didiTool);
+            log.info("滴滴出行工具已启用");
+        }
+
+        this.chatClient = chatClientBuilder
+                .defaultTools(tools.toArray())
                 //关键：配置记忆顾问（秘书）
                 .defaultAdvisors(
                         MessageChatMemoryAdvisor.builder(chatMemory).build())
@@ -115,7 +125,16 @@ public class LlmService {
                     + "如果用户没有要求语音，不要主动调用 text_to_speech 工具。\n"
                     + "【重要规则-提醒】当用户要求设置提醒、定时提醒时，你必须调用 create_reminder 或 create_periodic_reminder 工具。"
                     + "绝对不要自己编造'已设置成功'的回复，只有工具返回 success=true 才算设置成功。"
-                    + "如果用户没有提供明确时间，先询问用户。";
+                    + "如果用户没有提供明确时间，先询问用户。\n"
+                    + "【重要规则-求职】当用户要求搜索岗位时，必须调用 search_jobs 工具。"
+                    + "当用户要求投递简历（如「投递第1个」「投第一个」「帮我投」）时，必须调用 apply_by_index 工具。"
+                    + "绝对不要自己编造投递成功的回复，只有工具返回 success=true 才算投递成功。"
+                    + "如果用户说「投递第N个」但之前没有搜索过，先调用 search_jobs 搜索，再调用 apply_by_index 投递。\n"
+                    + "【重要规则-打车】当用户要求打车时，按以下步骤：\n"
+                    + "1. 先调用 search_place 获取起终点的经纬度坐标\n"
+                    + "2. 再调用 estimate_taxi 获取预估价格和车型信息\n"
+                    + "3. 向用户展示预估价格，等用户确认后再调用 create_taxi_order 下单\n"
+                    + "坐标格式必须是「经度,纬度」（如 116.397,39.908），不能假设坐标值。";
 
     public String chat(String userId, String userMessage) {
         long startTime = System.currentTimeMillis();

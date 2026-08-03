@@ -13,6 +13,8 @@ import lombok.NoArgsConstructor;
 public class JobListing {
     /** 岗位ID（平台侧） */
     private String jobId;
+    /** 岗位类型（猎聘平台用于投递） */
+    private String jobType;
     /** 岗位名称，如 "高级Java开发工程师" */
     private String title;
     /** 公司名称 */

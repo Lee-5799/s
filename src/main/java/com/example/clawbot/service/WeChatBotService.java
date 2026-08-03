@@ -12,6 +12,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -47,6 +48,9 @@ public class WeChatBotService {
 
     private volatile boolean running = true;
     private volatile boolean loggedIn = false;
+
+    @Value("${reminder.enabled:false}")
+    private boolean reminderEnabled;
 
     private final Set<Long> processedMsgIds = ConcurrentHashMap.newKeySet();
 
@@ -681,8 +685,7 @@ public class WeChatBotService {
 
     @Scheduled(fixedDelayString = "${reminder.check-interval-ms:10000}")
     public void sendDueReminders() {
-        if (!running || !loggedIn || client == null) {
-            log.warn("[定时扫描] 跳过: running={}, loggedIn={}, client={}", running, loggedIn, client != null);
+        if (!reminderEnabled || !running || !loggedIn || client == null) {
             return;
         }
 
